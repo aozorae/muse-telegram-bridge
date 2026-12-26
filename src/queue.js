@@ -1,3 +1,4 @@
+import { configured, edgePoll, publishEdge, readEdgePayload } from "./edgechat.js";
 import { BridgeError, download, publish, typing } from "./telegram.js";
 import { activeTurn, checkTurn, nextTurn } from "./discussion.js";
 import { groupInfo, moderate, taskPrompt } from "./moderation.js";
@@ -43,12 +44,12 @@ const candidate = `
   SELECT j.id FROM muses m JOIN jobs j ON j.muse_id=m.id AND j.source_bot=m.bot_id
   WHERE m.enabled=1 AND j.done IS NULL AND j.until_ts<=unixepoch() AND j.attempt<5
     AND NOT EXISTS (SELECT 1 FROM jobs older
-      WHERE older.muse_id=j.muse_id AND older.chat_id=j.chat_id AND older.done IS NULL AND older.id<j.id
+      WHERE older.muse_id=j.muse_id AND older.chat_id=j.chat_id AND older.edge_instance IS j.edge_instance AND older.done IS NULL AND older.id<j.id
         AND (older.attempt<5 OR older.until_ts>unixepoch()))`;
 
-export async function ready(db, signalId) {
+export async function ready(db, signalId, instance = null) {
   if (typeof signalId !== "string" || signalId.length !== 36) return { ready: false };
-  const row = await db.prepare(`${candidate} AND m.signal_id=? LIMIT 1`).bind(signalId).first();
+  const row = await db.prepare(`${candidate} AND m.signal_id=? AND (j.edge_instance IS NULL OR j.edge_instance=?) LIMIT 1`).bind(signalId, instance).first();
   return { ready: Boolean(row) };
 }
 
@@ -57,19 +58,21 @@ export async function poll(env, ctx, muse) {
     ctx.waitUntil(env.DB.prepare("UPDATE muses SET last_poll=unixepoch() WHERE id=?").bind(muse.id).run());
   }
   if (!muse.enabled) return { job: null };
+  if (muse.bot_id === -1 && !configured(env)) return { job: null };
   // Claim and fence the previous consumer in a single SQLite statement.
   const job = await env.DB.prepare(`
     UPDATE jobs SET lease=?, until_ts=unixepoch()+?, attempt=attempt+1, seq=0, busy_until=0
-    WHERE id=(${candidate} AND m.id=? AND m.bot_id=? ORDER BY j.id LIMIT 1)
-    RETURNING id,muse_id,chat_id,message_id,thread_id,payload,lease,attempt,discussion_turn,discussion_rev,discussion_until,ambient,created`)
-    .bind(crypto.randomUUID(), LEASE, muse.id, muse.bot_id).first();
+    WHERE id=(${candidate} AND m.id=? AND m.bot_id=? AND (j.edge_instance IS NULL OR j.edge_instance=?) ORDER BY j.id LIMIT 1)
+    RETURNING edge_instance,id,muse_id,chat_id,message_id,thread_id,payload,lease,attempt,discussion_turn,discussion_rev,discussion_until,ambient,created`)
+    .bind(crypto.randomUUID(), LEASE, muse.id, muse.bot_id, env.EDGECHAT_INSTANCE ?? null).first();
 
+  if (muse.bot_id === -1) return job ? edgePoll(env, muse, job, LEASE) : { job: null };
   if ((job?.discussion_turn || job?.ambient) && !await activeTurn(env.DB, job)) return { job: null };
   // Only authenticated polls refresh typing. Public probes never contact Telegram.
   // Polling does not renew leases. Only the consumer processing the job can do that.
   ctx.waitUntil(refreshTyping(env, muse.id));
   if (!job) return { job: null };
-  const { payload, discussion_rev, discussion_until, discussion_turn, ambient, created, ...meta } = job;
+  const { edge_instance, payload, discussion_rev, discussion_until, discussion_turn, ambient, created, ...meta } = job;
   const { attachment, owner_revision, ...message } = JSON.parse(payload);
   const is_owner = owner_revision != null && Boolean(await env.DB.prepare(
     "SELECT 1 FROM bridge_settings WHERE owner_id=? AND revision=?").bind(message.from_id, owner_revision).first());
@@ -161,7 +164,7 @@ export async function report(env, event, muse, upload) {
   const job = await db.prepare(`UPDATE jobs SET busy_until=unixepoch()+120, until_ts=unixepoch()+?
     WHERE id=? AND lease=? AND done IS NULL AND until_ts>unixepoch()
       AND busy_until<=unixepoch() AND seq<? AND muse_id=? AND source_bot=?
-    RETURNING id,lease,muse_id,chat_id,message_id,thread_id,reply_ids,file_message_id,
+    RETURNING edge_instance,id,lease,muse_id,chat_id,message_id,thread_id,reply_ids,file_message_id,
       discussion_turn,discussion_rev,discussion_until,created,payload,ambient,private_session`)
     .bind(LEASE, id, lease, seq, muse.id, muse.bot_id).first();
   if (!job) {
@@ -175,17 +178,22 @@ export async function report(env, event, muse, upload) {
   }
 
   try {
-    await checkTurn(db, job, upload);
-    if (type === "moderate") return await moderate(env, job, event);
+    if (job.edge_instance) {
+      if (type === "done") job.payload = await readEdgePayload(env, job);
+      await publishEdge(env, job, event, upload);
+    } else {
+      await checkTurn(db, job, upload);
+      if (type === "moderate") return await moderate(env, job, event);
+    }
     const { box, compact, trim } = await privateReply(env, job, event);
     if (type === "skip") {
       if (!(job.ambient || job.discussion_turn) || job.reply_ids !== "[]" || job.file_message_id) {
         throw new BridgeError(400, "cannot_skip");
       }
-    } else await publish(env, job, event, upload);
+    } else if (!job.edge_instance) await publish(env, job, event, upload);
     const finish = type !== "progress" ? ", done=unixepoch(), payload=NULL" : "";
-    const shared = sharedReply(muse, job, event);
-    const followUp = await nextTurn(db, job, shared);
+    const shared = job.edge_instance ? null : sharedReply(muse, job, event);
+    const followUp = job.edge_instance ? null : await nextTurn(db, job, shared);
     const commit = db.prepare(`UPDATE jobs SET seq=?, busy_until=0, shared_reply=?, private_box=?${finish}
       WHERE id=? AND lease=? AND muse_id=?`).bind(seq, shared, box, id, lease, muse.id);
     if (compact) await db.batch([commit, compact, trim]);

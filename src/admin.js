@@ -1,3 +1,4 @@
+import { configured } from "./edgechat.js";
 import { BridgeError, telegram } from "./telegram.js";
 import { digest, hookSecret, newKey, seal, unseal, botEnv } from "./security.js";
 import { directory, prepareScan, probe, saveGroup } from "./groups.js";
@@ -35,7 +36,7 @@ function settings(data) {
 async function overview(db) {
   const [settings, channels, muses] = await db.batch([
     db.prepare("SELECT CAST(owner_id AS TEXT) AS owner_id FROM bridge_settings"),
-    db.prepare("SELECT id,username,connected,token_box IS NULL AS legacy FROM channels ORDER BY rowid"),
+    db.prepare("SELECT id,username,connected,token_box IS NULL AS legacy FROM channels WHERE id>0 ORDER BY rowid"),
     db.prepare(`SELECT m.id,m.name,m.bot_id,m.enabled,m.dm,m.groups_mode,m.users,m.groups,
       m.priority,m.prompt,m.shared_groups,m.attachments,m.last_poll,m.signal_id,m.key_hash IS NULL AS original_key,
       (SELECT count(*) FROM jobs j WHERE j.muse_id=m.id AND j.done IS NULL) AS pending,
@@ -78,7 +79,7 @@ async function connect(env, data, origin) {
 
 export async function admin(env, path, data, origin) {
   const db = env.DB;
-  if (path === "/api/state") return overview(db);
+  if (path === "/api/state") return { ...await overview(db), edgechat: configured(env) };
   if (path === "/api/owner") {
     const id = data.owner_id;
     if (typeof id !== "string" || (id !== "" && (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id))))) {
@@ -98,6 +99,12 @@ export async function admin(env, path, data, origin) {
     return { entries: results };
   }
   if (path === "/api/save") {
+    const bot = data.id ? (await db.prepare("SELECT bot_id FROM muses WHERE id=?").bind(data.id).first())?.bot_id : data.bot_id;
+    if (bot === -1) {
+      if (!data.id && !configured(env)) invalid("请先配置 EdgeChat 服务绑定");
+      if (!data.id && await db.prepare("SELECT 1 FROM muses WHERE bot_id=-1").first()) invalid("本实例已连接一个 EdgeChat 助手");
+      Object.assign(data, { dm: "off", groups_mode: "off", users: "", groups: "", shared_groups: [], attachments: false });
+    }
     if (data.id && data.shared_groups === undefined) {
       const row = await db.prepare("SELECT shared_groups FROM muses WHERE id=?").bind(data.id).first();
       if (!row) invalid("该 Muse 已不存在");
@@ -116,8 +123,8 @@ export async function admin(env, path, data, origin) {
     const id = crypto.randomUUID();
     const added = await db.prepare(`INSERT INTO muses
       (name,enabled,dm,groups_mode,users,groups,priority,prompt,shared_groups,attachments,id,key_hash,key_box,signal_id,bot_id)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,id FROM channels WHERE id=? AND connected=1 RETURNING id`)
-      .bind(...values, id, await digest(key), await seal(env, "muse:" + id, key), crypto.randomUUID(), data.bot_id ?? null).first();
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,id FROM channels WHERE id=? AND (connected=1 OR (id=-1 AND ?=1)) RETURNING id`)
+      .bind(...values, id, await digest(key), await seal(env, "muse:" + id, key), crypto.randomUUID(), data.bot_id ?? null, Number(bot === -1)).first();
     if (!added) invalid("请先连接 Telegram 机器人");
     return { id, key };
   }

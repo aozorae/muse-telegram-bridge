@@ -33,7 +33,7 @@ const token = "123:" + crypto.randomUUID();
 await api("connect", { token });
 assert.deepEqual(calls.map(([method]) => method), ["getMe", "setWebhook"]);
 assert.equal(calls[1][1].url, origin + "/telegram/123");
-assert.notEqual(sqlite.prepare("SELECT token_box FROM channels").get().token_box, token);
+assert.notEqual(sqlite.prepare("SELECT token_box FROM channels WHERE id=123").get().token_box, token);
 const muse = await api("save", {
   name: "Demo", bot_id: 123, dm: "list", users: "42", groups_mode: "off", enabled: true, priority: 50,
 });

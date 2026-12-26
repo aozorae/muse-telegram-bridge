@@ -1,3 +1,4 @@
+import { configured } from "./edgechat.js";
 import { BridgeError, receive } from "./telegram.js";
 import { adminAuth, botEnv, digest, hookSecret, saveLegacyKey } from "./security.js";
 import { admin } from "./admin.js";
@@ -83,7 +84,7 @@ async function route(request, env, ctx) {
   }
   if (path === "/v1/ready") {
     const { signal_id } = await readJson(request);
-    return json(await ready(env.DB, signal_id));
+    return json(await ready(env.DB, signal_id, configured(env) ? env.EDGECHAT_INSTANCE : null));
   }
   if (!["/v1/check", "/v1/poll", "/v1/event", "/v1/file"].includes(path)) return json({ error: "not_found" }, 404);
   const key = request.headers.get("Authorization")?.match(/^Bearer (\S+)$/)?.[1];
@@ -102,7 +103,7 @@ async function route(request, env, ctx) {
     if (!muse.signal_id || signal_id !== muse.signal_id) throw new BridgeError(403, "signal_mismatch");
     return json({ ok: true, enabled: Boolean(muse.enabled) });
   }
-  const runtime = await botEnv(env, muse);
+  const runtime = muse.bot_id === -1 ? env : await botEnv(env, muse);
   if (path === "/v1/poll") return json(await poll(runtime, ctx, muse));
   if (path === "/v1/file") return jobFile(runtime, await readJson(request), muse);
   if (request.headers.get("Content-Type")?.startsWith("multipart/form-data")) {

@@ -25,6 +25,10 @@
 
 ![管理面板示例，私人助手与用户反馈共用一个机器人，设计讨论使用另一个机器人](docs/panel.png)
 
+## 在 EdgeChat 使用 Muse
+
+[配置 EdgeChat 双向服务绑定](docs/edgechat.md) 后，可以直接在面板新建 EdgeChat 专用助手。群成员发送 `@Muse 你好` 即可提问。该通道无需 Telegram Token 或 Webhook，其他 Telegram 助手可继续使用。
+
 ## 从部署到第一条回复
 
 准备一个 Cloudflare 账号、一个 GitHub 账号、一个 [BotFather](https://t.me/BotFather) 创建的机器人，以及能运行托管钩子并安全调用 HTTP 接口的 Muse。Relay 负责接收、分流和回传消息，回答由你接入的 Muse 生成。

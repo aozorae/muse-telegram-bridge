@@ -70,7 +70,8 @@
           <section data-page="profile">
             <h2>基本信息</h2>
             <div class="row"><label>名称<input id="name" required maxlength="48" placeholder="例如 用户反馈"></label>
-              <label>Telegram 机器人<select id="bot" required></select></label></div>
+              <label>接入平台与机器人<select id="bot" required></select></label></div>
+            <small id="edgeInfo" hidden>EdgeChat 专用助手 · 仅响应已授权群聊中的 @Muse 文字提问。请在 EdgeChat Worker 设置 MUSE_ROOMS，群成员均可使用。此助手不接收 Telegram 消息。</small>
             <button type="button" class="link" id="connect"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>连接另一个机器人</button>
           </section>
           <section data-page="access" hidden>

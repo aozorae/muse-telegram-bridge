@@ -232,6 +232,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
 
   async function reload(id) {
     state = await api("state");
+    state.muses = state.muses.filter(m => m.bot_id !== -1);
     open(state.groups.find(g => g.chat_id === id) || state.groups[0]);
   }
   action("myGroups", async () => {
