@@ -27,7 +27,7 @@
 
 ## 在 EdgeChat 使用 Muse
 
-[配置 EdgeChat 双向服务绑定](docs/edgechat.md) 后，可以直接在面板新建 EdgeChat 专用助手。群成员发送 `@Muse 你好` 即可提问。该通道无需 Telegram Token 或 Webhook，其他 Telegram 助手可继续使用。
+[配置双向服务绑定](docs/edgechat.md) 后，打开侧栏 **EdgeChat** 创建专用助手、复制接入说明，查看群授权数量、最近轮询和待处理任务。在 EdgeChat 的「管理后台 → 集成 → Muse 群聊助手」按群名授权。成员发送 `@Muse 你好` 即可提问。无需 Telegram Token 或 Webhook，原有 Telegram 助手可继续使用。
 
 ## 从部署到第一条回复
 

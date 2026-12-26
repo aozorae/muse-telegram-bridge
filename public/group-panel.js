@@ -253,7 +253,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     const status = $("scanStatus");
     status.hidden = false;
     status.textContent = "正在检查已连接的机器人…";
-    const locked = ["groupDetail","manualGroup","myMuses","bots","scan","startScan"];
+    const locked = ["groupDetail","manualGroup","myMuses","myEdge","bots","scan","startScan"];
     for (const key of locked) $(key).inert = true;
     try {
       const latest = await api("state");

@@ -4,6 +4,26 @@ import { privateContext } from "./private-context.js";
 
 const positive = n => Number.isSafeInteger(n) && n > 0;
 
+// 仅向匹配的实例返回运行摘要，不传递密钥、提示词、消息或检测编号。
+export async function describeAssistant(env, instance) {
+  if (!configured(env) || instance !== env.EDGECHAT_INSTANCE) return { ok: false };
+  const assistant = await env.DB.prepare(`SELECT enabled,last_poll,
+    (SELECT count(*) FROM jobs WHERE muse_id=muses.id AND done IS NULL) AS pending
+    FROM muses WHERE bot_id=-1`).first();
+  return { ok: true, assistant: assistant ? { ...assistant } : null };
+}
+
+export async function inspectEdgeChat(env) {
+  if (!configured(env)) return { status: "unbound" };
+  try {
+    const access = await env.EDGECHAT.describe(env.EDGECHAT_INSTANCE);
+    if (!access.ok) return { status: "mismatch" };
+    return { status: "connected", enabled: access.enabled, count: access.count };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
 export function configured(env) {
   return Boolean(env.BRIDGE_KEY && env.EDGECHAT && typeof env.EDGECHAT_INSTANCE === "string" &&
     /^[a-z0-9_-]{1,64}$/.test(env.EDGECHAT_INSTANCE));

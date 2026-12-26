@@ -49,7 +49,7 @@ async function route(request, env, ctx) {
   if (path.startsWith("/api/")) {
     const auth = await adminAuth(request, env, path, readJson);
     if (auth) return auth;
-    if (path === "/api/state" && request.method === "GET") return json(await admin(env, path));
+    if (["/api/state", "/api/edgechat"].includes(path) && request.method === "GET") return json(await admin(env, path));
     if (request.method !== "POST") throw new BridgeError(405, "method_not_allowed");
     return json(await admin(env, path, await readJson(request), url.origin));
   }

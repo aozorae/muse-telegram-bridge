@@ -1,4 +1,4 @@
-import { configured } from "./edgechat.js";
+import { configured, inspectEdgeChat } from "./edgechat.js";
 import { BridgeError, telegram } from "./telegram.js";
 import { digest, hookSecret, newKey, seal, unseal, botEnv } from "./security.js";
 import { directory, prepareScan, probe, saveGroup } from "./groups.js";
@@ -80,6 +80,7 @@ async function connect(env, data, origin) {
 export async function admin(env, path, data, origin) {
   const db = env.DB;
   if (path === "/api/state") return { ...await overview(db), edgechat: configured(env) };
+  if (path === "/api/edgechat") return { ...await inspectEdgeChat(env), url: env.EDGECHAT_URL || null };
   if (path === "/api/owner") {
     const id = data.owner_id;
     if (typeof id !== "string" || (id !== "" && (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id))))) {

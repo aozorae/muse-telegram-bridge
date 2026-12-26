@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { admin } from "../src/admin.js";
-import { enqueue } from "../src/edgechat.js";
+import { enqueue, describeAssistant } from "../src/edgechat.js";
+import { edgeInstructions } from "../public/edge-panel.js";
 import worker from "../src/index.js";
 import { database } from "./database.mjs";
 
@@ -10,12 +11,20 @@ const calls = [];
 const pending = [];
 const ctx = { waitUntil: promise => pending.push(promise) };
 const config = { bot_id: -1, name: "助手", priority: 50, enabled: true, attachments: true };
+assert.equal((await admin(env, "/api/edgechat")).status, "unbound");
 await assert.rejects(admin(env, "/api/save", config), /服务绑定/);
 env.EDGECHAT = {
+  async describe() { return { ok: true, enabled: true, count: 2 }; },
   async status(data) { calls.push(data); return { ok: true }; },
   async reply(data) { calls.push(data); return { ok: true }; },
 };
 const muse = await admin(env, "/api/save", config);
+assert.equal((await admin(env, "/api/edgechat")).count, 2);
+assert.deepEqual(await describeAssistant(env, "wrong"), { ok: false });
+assert.deepEqual(await describeAssistant(env, "test"), { ok: true, assistant: { enabled: 1, last_poll: null, pending: 0 } });
+const instructions = edgeInstructions("https://example.test", muse.id, "public-id");
+assert.ok(instructions.includes("edgechat-" + muse.id) && instructions.includes("EdgeChat 后台补查"));
+assert.ok(!instructions.includes(muse.key) && !instructions.includes("Telegram"));
 const state = await admin(env, "/api/state");
 assert.equal(state.muses[0].attachments, 0);
 assert.equal(state.channels.length, 0);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muse Relay · Telegram 分流管理</title>
+<title>Muse Relay · Telegram 与 EdgeChat</title>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/panel.js"></script>
 </head>
@@ -28,7 +28,7 @@
       <g transform="translate(168 31) rotate(-9)"><use href="#plane" width="70" height="70"/></g>
     </svg>
     <h1>登录管理面板</h1>
-    <p>管理 Telegram 机器人、Muse 和消息分流规则。</p>
+    <p>管理 Telegram 机器人和 EdgeChat 群聊助手。</p>
     <form id="loginForm">
       <label for="password">管理密码</label>
       <input id="password" type="password" autocomplete="current-password" required placeholder="输入管理员密码">
@@ -41,8 +41,9 @@
   <aside>
     <div class="brand"><svg><use href="#plane"/></svg>Muse <i>Relay</i></div>
     <div class="modules">
-      <button id="myMuses" aria-current="true"><svg><use href="#plane"/></svg>我的 Muse</button>
+      <button id="myMuses" aria-current="true"><svg><use href="#plane"/></svg>Telegram</button>
       <button id="myGroups"><svg><use href="#branch"/></svg>群聊设置</button>
+      <button id="myEdge"><svg class="icon"><use href="#botsIcon"/></svg>EdgeChat</button>
     </div>
     <button class="new" id="new"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>新建 Muse</button>
     <div class="asideLabel" id="museLabel">助手列表 <span id="count"></span></div>
@@ -55,10 +56,20 @@
     </div>
   </aside>
   <main class="workspace" id="assistants">
-    <header><div class="crumb"><svg><use href="#plane"/></svg>我的 Muse <span>/</span> <b id="current"></b></div>
+    <header><div class="crumb"><svg><use href="#plane"/></svg><strong id="platform">Telegram</strong> <span>/</span> <b id="current"></b></div>
       <div class="actions"><button id="help">接入说明</button><button form="editor" class="primary" id="save">保存更改</button></div>
     </header>
     <div class="inner">
+      <section id="edgeStatus" hidden>
+        <div class="between"><h2>EdgeChat 群聊助手</h2><button class="link" id="edgeRefresh"><svg class="icon"><use href="#refreshIcon"/></svg>刷新状态</button></div>
+        <div class="edgeSteps">
+          <div><b>服务绑定</b><small id="edgeBinding" role="status"></small></div>
+          <div><b>群聊授权</b><small id="edgeAccess"></small></div>
+          <div><b>助手接入</b><small id="edgeClient"></small></div>
+        </div>
+        <div class="between"><p id="edgeNext"></p><a id="edgeLink" target="_blank" rel="noopener noreferrer">查看接入指南 ↗</a></div>
+      </section>
+      <div id="assistantBody">
       <div class="title"><h1 id="title"></h1><label class="toggle"><input type="checkbox" id="enabled" form="editor" aria-label="启用 Muse" role="switch"><span></span><b id="enabledText"></b></label></div>
       <div class="tabs" id="tabs">
         <button data-tab="profile" aria-pressed="true">资料与角色</button>
@@ -71,7 +82,7 @@
             <h2>基本信息</h2>
             <div class="row"><label>名称<input id="name" required maxlength="48" placeholder="例如 用户反馈"></label>
               <label>接入平台与机器人<select id="bot" required></select></label></div>
-            <small id="edgeInfo" hidden>EdgeChat 专用助手 · 仅响应已授权群聊中的 @Muse 文字提问。请在 EdgeChat Worker 设置 MUSE_ROOMS，群成员均可使用。此助手不接收 Telegram 消息。</small>
+            <small id="edgeInfo" hidden>此名称仅供管理。群内统一显示 Muse，成员用 @Muse 加空格提问。暂停并保存后不再接收新问题，待处理任务会保留。</small>
             <button type="button" class="link" id="connect"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>连接另一个机器人</button>
           </section>
           <section data-page="access" hidden>
@@ -111,6 +122,12 @@
           <div class="between bottom"><button type="button" id="remove" class="danger">删除 Muse</button><button class="primary" id="saveBottom">保存更改</button></div>
         </form>
         <div class="side">
+          <section id="edgePreview" hidden>
+            <h2>在授权群里试一试</h2>
+            <div class="edgeQuestion">@Muse 你好</div>
+            <p>助手只接收提问文字，回答会引用原消息，群内成员都能看到。私信、附件和其他桥接消息不会触发。</p>
+            <small>每个群的每位用户独立保留最近 24 小时的问答上下文。请勿授予助手私人文件或账号操作权限。</small>
+          </section>
           <section class="route">
             <h2>分流预览</h2>
             <div class="tg"><svg><use href="#plane"/></svg><b id="tgName"></b></div>
@@ -118,8 +135,9 @@
             <div class="destination"><svg><use href="#branch"/></svg><b id="dest"></b></div>
             <small id="summary"></small>
           </section>
-          <p class="note">共用一个机器人时，每条消息只交给一个 Muse。要让同一用户分别私聊两个 Muse，请连接第二个机器人。</p>
+          <p class="note" id="telegramNote">共用一个机器人时，每条消息只交给一个 Muse。要让同一用户分别私聊两个 Muse，请连接第二个机器人。</p>
         </div>
+      </div>
       </div>
     </div>
   </main>
