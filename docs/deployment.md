@@ -58,7 +58,7 @@ npx wrangler deploy --keep-vars --config wrangler.local.jsonc
 
 **能登录但看不到任何机器人，正常吗？**
 
-新库没有预设账号、机器人或助手。点击左下角「Telegram 机器人」，使用自己的 BotFather Token 连接第一只机器人。若已有实例突然变空，先核对 D1 绑定，不要重复绑定机器人。
+新库没有预设账号、机器人或助手。点击「连接机器人」，选择「Telegram 机器人」，使用自己的 BotFather Token 连接第一只机器人。若已有实例突然变空，先核对 D1 绑定，不要重复绑定机器人。
 
 **登录提示缺少配置，或返回 503。**
 

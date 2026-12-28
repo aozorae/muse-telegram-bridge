@@ -26,10 +26,11 @@ export function choice(value, name, checked, detail) {
 
 export function groupPanel({ api, action, notice, canLeave, show, markDirty, access, revealSelection }) {
   let state, group, mode, scanning = false;
+  let telegramMuses;
   const selected = () => Array.from($("speakers").querySelectorAll("input:checked"), el => el.value);
   const membership = bot => state.memberships.find(b => b.chat_id === group.chat_id && b.bot_id === bot);
   const participates = (m, g) => m.shared_groups.includes(String(g.chat_id));
-  const currentMode = g => g.turns ? "auto" : state.muses.some(m => participates(m, g)) ? "context" : "solo";
+  const currentMode = g => g.turns ? "auto" : telegramMuses.some(m => participates(m, g)) ? "context" : "solo";
   const checkedActions = () => Array.from($("guardActions").querySelectorAll("input:checked"), el => el.value);
 
   function view(name) {
@@ -78,7 +79,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
   $("loadLog").onclick = loadLog;
 
   function renderActions(active) {
-    const muse = state.muses.find(m => m.id === $("moderator").value);
+    const muse = telegramMuses.find(m => m.id === $("moderator").value);
     $("guardOptions").hidden = !muse;
     $("guardActions").replaceChildren();
     if (!muse) { $("banWarning").hidden = true; return; }
@@ -98,7 +99,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     const select = $("moderator");
     select.replaceChildren(new Option("关闭智能群管", ""));
     const ids = selected();
-    for (const m of state.muses) {
+    for (const m of telegramMuses) {
       const info = membership(m.bot_id);
       const reason = !full ? "未开启全部群消息" : !ids.includes(m.id) ? "未参与本群" :
         !info?.can_send || !info.read_all || !(info.can_delete || info.can_restrict) ? "缺少管理权限" : "";
@@ -117,7 +118,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
 
   function preview() {
     const ids = selected();
-    const members = state.muses.filter(m => ids.includes(m.id));
+    const members = telegramMuses.filter(m => ids.includes(m.id));
     $("participants").hidden = mode === "solo";
     $("discussion").hidden = mode !== "auto";
     const full = $("reading").value === "all";
@@ -167,7 +168,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
 
   function renderMembers() {
     $("speakers").replaceChildren();
-    for (const m of state.muses) {
+    for (const m of telegramMuses) {
       const bot = state.channels.find(c => c.id === m.bot_id);
       const unavailable = !m.enabled ? "已暂停" : m.groups_mode === "off" ? "群聊关闭" :
         m.groups.length && !m.groups.includes(String(group.chat_id)) ? "未开放本群" : "";
@@ -183,7 +184,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
       }
       $("speakers").append(row);
     }
-    if (!state.muses.length) $("speakers").textContent = "请先创建 Muse。";
+    if (!telegramMuses.length) $("speakers").textContent = "请先创建 Muse。";
   }
 
   function open(g) {
@@ -232,7 +233,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
 
   async function reload(id) {
     state = await api("state");
-    state.muses = state.muses.filter(m => m.bot_id !== -1);
+    telegramMuses = state.muses.filter(m => m.bot_id !== -1);
     open(state.groups.find(g => g.chat_id === id) || state.groups[0]);
   }
   action("myGroups", async () => {
@@ -253,7 +254,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     const status = $("scanStatus");
     status.hidden = false;
     status.textContent = "正在检查已连接的机器人…";
-    const locked = ["groupDetail","manualGroup","myMuses","myEdge","bots","scan","startScan"];
+    const locked = ["groupDetail","manualGroup","myMuses","bots","scan","startScan"];
     for (const key of locked) $(key).inert = true;
     try {
       const latest = await api("state");
@@ -324,5 +325,4 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     await reload(group.chat_id);
     notice("群聊设置已保存");
   });
-  $("applyGroup").onclick = () => $("saveGroup").click();
 }

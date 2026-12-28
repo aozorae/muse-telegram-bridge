@@ -1,12 +1,16 @@
 import { groupPanel, choice, groupName } from "./group-panel.js";
 import { hookGuide } from "./hook-guide.js";
-import { renderEdgeStatus, edgeInstructions } from "./edge-panel.js";
+import { connectionChoice, renderEdgeStatus, edgeInstructions } from "./edge-panel.js";
 
 const $ = id => document.getElementById(id);
 let state, current, dirty = false, timer;
+let edgeInfo, previousBot, edgeRequest = 0;
+const edgeMuse = () => state.muses.find(m => m.bot_id === -1);
+const isEdge = () => $("bot").value === "-1";
+const canRebind = false;
 const template = "你是产品反馈客服。先用对方的语言简短回应，了解对方想解决的问题。每次最多追问一个关键细节，例如操作步骤、实际结果、期望结果或使用环境。已有的信息不用重复询问。信息足够后，整理成简短的反馈摘要，请对方确认。不要索要密码、验证码、支付信息或其他敏感信息。没有真实工单结果时不要声称已经提交，不承诺修复时间。仅在该用户当前会话中使用收集的信息。";
 const labels = { off: "关闭", list: "仅白名单", public: "公开" };
-const channel = id => Number(id) === -1 ? { username: "EdgeChat" } : state.channels.find(c => c.id === Number(id));
+const channel = id => state.channels.find(c => c.id === Number(id));
 const splits = text => text.split(/[\s,，]+/).filter(Boolean);
 const text = (id, value) => { $(id).textContent = value; };
 const node = (tag, title) => {
@@ -45,9 +49,8 @@ function action(id, handler, eventName = "click") {
     event.preventDefault();
     if (el.dataset.busy) return;
     el.dataset.busy = "1";
-    const buttons = id === "editor" ? [$("save"), $("saveBottom")] :
-      id === "saveGroup" ? [el, $("applyGroup")] : [event.submitter || el];
-    for (const button of buttons) button.setAttribute("aria-busy", "true");
+    const button = id === "editor" ? $("save") : event.submitter || el;
+    button.setAttribute("aria-busy", "true");
     text("modalError", "");
     text("modalStatus", "");
     text("loginError", "");
@@ -57,7 +60,7 @@ function action(id, handler, eventName = "click") {
       else if ($("dialog").open) text("modalError", error.message);
       else notice(error.message);
     } finally {
-      for (const button of buttons) button.removeAttribute("aria-busy");
+      button.removeAttribute("aria-busy");
       delete el.dataset.busy;
     }
   });
@@ -70,21 +73,33 @@ function revealSelection(list, hadFocus) {
   active.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
 }
 
+function avatar(el, name) {
+  el.textContent = Array.from(name.trim())[0]?.toUpperCase() || "+";
+  el.dataset.tone = name ? name.codePointAt(0) % 5 : 0;
+  el.setAttribute("aria-hidden", "true");
+}
+
+function botName(id) {
+  if (Number(id) === -1) return "Edge Chat";
+  return id ? "@" + channel(id).username : "未选择机器人";
+}
+
 function drawList() {
   const hadFocus = $("list").contains(document.activeElement);
-  const telegram = state.muses.filter(m => m.bot_id !== -1);
-  text("count", telegram.length);
+  text("count", state.muses.length);
   $("list").replaceChildren();
-  for (const m of telegram) {
+  for (const m of state.muses) {
     const button = node("button", "");
-    const dot = node("i", "");
-    if (!m.enabled) dot.className = "paused";
+    const icon = node("span", "");
+    icon.className = "avatar";
+    avatar(icon, m.name);
+    const bot = botName(m.bot_id);
     const label = node("span", m.name);
-    label.append(node("small", "@" + channel(m.bot_id).username));
-    button.append(dot, label);
-    button.setAttribute("aria-label", m.name + "，@" + channel(m.bot_id).username + (m.enabled ? "，已启用" : "，已暂停"));
+    label.append(node("small", (m.enabled ? "" : "已暂停 · ") + bot));
+    button.append(icon, label);
+    button.setAttribute("aria-label", m.name + "，" + bot + (m.enabled ? "，已启用" : "，已暂停"));
     button.setAttribute("aria-current", String(current?.id === m.id));
-    button.onclick = () => { if (canLeave()) edit(m); };
+    button.onclick = () => { if (m.id !== current?.id && canLeave()) edit(m); };
     $("list").append(button);
   }
   revealSelection($("list"), hadFocus);
@@ -93,28 +108,52 @@ function drawList() {
 function showBots(selected) {
   $("bot").replaceChildren(new Option("选择机器人", ""));
   for (const c of state.channels) {
-    $("bot").add(new Option("@" + c.username + (c.connected ? "" : " · 需重新绑定"), c.id));
+    const option = new Option("@" + c.username + (c.connected ? "" : " · 需重设 Webhook"), c.id);
+    option.disabled = !c.connected && c.id !== current?.bot_id;
+    $("bot").add(option);
   }
-  if (Number(selected) === -1) {
-    $("bot").add(new Option("EdgeChat · @Muse", "-1"));
-  }
+  const edge = Number(selected) === -1;
+  const offer = !current && edgeInfo?.status === "connected";
+  if (edge || offer) $("bot").add(new Option(edgeMuse() && !edge ? "Edge Chat · 管理现有助手" : "Edge Chat", "-1"));
+  $("bot").disabled = Boolean(current && (!canRebind || edge));
   $("bot").value = selected || "";
-  $("bot").disabled = Boolean(current) || Number(selected) === -1;
+  previousBot = $("bot").value;
+  text("botLabel", edge || offer ? "接入机器人" : "Telegram 机器人");
 }
 
-function page(groups, edge = false) {
-  $("assistants").hidden = groups;
-  $("assistants").classList.toggle("edge", edge);
-  $("edgeStatus").hidden = $("edgePreview").hidden = !edge;
-  $("assistantBody").hidden = edge && !state.edgechat && !current;
-  $("assistants").querySelector("header .actions").hidden = $("assistantBody").hidden;
-  text("platform", edge ? "EdgeChat" : "Telegram");
-  for (const id of ["new","museLabel","list"]) $(id).hidden = groups || edge;
+// 服务检查独立于 Telegram 表单，迟到的结果不能覆盖后一次刷新。
+async function checkEdge() {
+  const request = ++edgeRequest;
+  edgeInfo = null;
+  if (state.edgechat === undefined) return;
+  connectionChoice(null, edgeMuse());
+  if (isEdge()) renderEdgeStatus(null, current);
+  const info = await api("edgechat").catch(() => ({ status: "unavailable" }));
+  if (request !== edgeRequest || $("desk").hidden) return;
+  edgeInfo = info;
+  if (info.status === "connected") state.edgechat = true;
+  if (info.status === "unbound") state.edgechat = false;
+  connectionChoice(info, edgeMuse());
+  showBots($("bot").value);
+  if (isEdge()) renderEdgeStatus(info, current);
+}
+
+for (const button of document.querySelectorAll(".railButton")) {
+  button.onclick = () => {
+    const hidden = $("desk").classList.toggle("collapsed");
+    for (const toggle of document.querySelectorAll(".railButton")) {
+      toggle.setAttribute("aria-expanded", String(!hidden));
+      toggle.setAttribute("aria-label", hidden ? "展开侧栏" : "收起侧栏");
+    }
+  };
+}
+
+function page(groups) {
+  for (const id of ["assistants","museLabel","list"]) $(id).hidden = groups;
   for (const id of ["groupPage","chatLabel","chatList"]) $(id).hidden = !groups;
-  $("myMuses").setAttribute("aria-current", String(!groups && !edge));
-  $("myEdge").setAttribute("aria-current", String(edge));
-  history.replaceState(null, "", edge ? "#edgechat" : location.pathname);
+  $("myMuses").setAttribute("aria-current", String(!groups));
   $("myGroups").setAttribute("aria-current", String(groups));
+  if (groups) history.replaceState(null, "", location.pathname + location.search);
 }
 
 function tab(name) {
@@ -131,21 +170,31 @@ const chosenGroups = () => $("scope").value === "all" ? [] :
   Array.from($("groupChoices").querySelectorAll("input:checked"), input => input.value);
 
 function preview() {
-  const edge = $("bot").value === "-1";
-  $("edgeInfo").hidden = !edge;
+  const edge = isEdge();
+  $("edgeInfo").hidden = $("edgeStatus").hidden = !edge;
+  $("tabs").hidden = edge && !current;
+  $("telegramPreview").hidden = $("telegramNote").hidden = $("template").hidden = edge;
   document.querySelector('[data-tab="access"]').hidden = edge;
   if (edge && document.querySelector('[data-tab="access"]').getAttribute("aria-pressed") === "true") tab("profile");
+  $("priority").disabled = edge;
+  const name = $("name").value.trim();
+  text("title", name || "新建 Muse");
+  text("current", edge ? "Edge Chat · @Muse" : botName($("bot").value));
+  avatar($("avatar"), name);
+  avatar($("destAvatar"), name);
+  text("enabledText", $("enabled").checked ? "已启用" : "已暂停");
+  text("length", $("prompt").value.length + " / 6000");
+  $("users").required = !edge && [$("dm").value, $("groupMode").value].includes("list");
+  if (edge) return;
   const dm = $("dm").value, group = $("groupMode").value;
   const users = splits($("users").value).length, groups = chosenGroups().length;
   $("userField").hidden = dm !== "list" && group !== "list";
-  $("users").required = !edge && !$("userField").hidden;
   $("groupField").hidden = group === "off";
   $("groupChoices").hidden = $("scope").value === "all";
-  text("dest", $("name").value.trim() || "新 Muse");
-  text("tgName", $("bot").value ? "@" + channel($("bot").value).username : "未选择机器人");
+  text("dest", name || "新 Muse");
+  text("tgName", botName($("bot").value));
   text("dmPreview", "私聊 · " + labels[dm]);
   text("groupPreview", group === "off" ? "群聊 · 关闭" : ($("scope").value === "some" ? groups + " 个群" : "所有群") + " · " + labels[group]);
-  text("enabledText", $("enabled").checked ? "已启用" : "已暂停");
   const hints = [];
   if (!$("enabled").checked) hints.push("暂停期间不接收新消息，其他匹配规则仍生效。");
   else if (dm === "off" && group === "off") hints.push("当前没有可触发的会话。");
@@ -155,12 +204,7 @@ function preview() {
     if ($("attachments").value === "on") hints.push("附件收发已开启。");
     if (dm === "public" || group === "public") hints.push("已开放公开访问，请留意 Muse 用量。");
   }
-  if (edge) {
-    text("dmPreview", "私聊 · 关闭");
-    text("groupPreview", "群聊 · @Muse");
-  }
-  text("summary", edge ? (state.edgechat ? "授权范围由 EdgeChat 配置，仅支持文字。" : "服务绑定未配置。") : hints.join(""));
-  text("length", $("prompt").value.length + " / 6000");
+  text("summary", hints.join(""));
 }
 
 function runtime(m) {
@@ -171,16 +215,13 @@ function runtime(m) {
   text("done", m.completed);
 }
 
-function edit(m, selectedTab = "profile", edge = m?.bot_id === -1) {
+function edit(m, selectedTab = "profile", selected = m?.bot_id ?? state.channels.find(c => c.connected)?.id) {
   current = m;
   dirty = false;
-  page(false, edge);
+  page(false);
   drawList();
-  showBots(edge ? -1 : m?.bot_id ?? state.channels[0]?.id ?? "");
-  const title = m?.name || (edge ? "创建 EdgeChat 助手" : "新建 Muse");
-  text("title", title);
-  text("current", edge && !state.edgechat && !m ? "接入指南" : title);
-  $("name").value = m?.name || (edge ? "Muse" : "");
+  showBots(selected);
+  $("name").value = m?.name || (isEdge() ? "Muse" : "");
   $("enabled").checked = m ? Boolean(m.enabled) : true;
   $("dm").value = m?.dm || "list";
   $("groupMode").value = m?.groups_mode || "off";
@@ -193,46 +234,56 @@ function edit(m, selectedTab = "profile", edge = m?.bot_id === -1) {
   $("priority").value = m?.priority ?? 50;
   $("prompt").value = m?.prompt || "";
   $("toolsTab").hidden = !m;
-  $("help").disabled = !m;
+  $("help").hidden = !m;
   tab(selectedTab);
-  for (const id of ["save","saveBottom"]) text(id, m ? "保存更改" : edge ? "创建助手" : "创建 Muse");
+  text("save", m ? "保存更改" : "创建 Muse");
   runtime(m);
   preview();
-  if (edge) renderEdgeStatus(api, m);
+  syncPlatform();
+}
+
+function syncPlatform() {
+  history.replaceState(null, "", location.pathname + location.search + (isEdge() ? "#edgechat" : ""));
+  if (isEdge()) renderEdgeStatus(edgeInfo, current);
 }
 
 async function load(id, selectedTab) {
   state = await api("state");
   $("login").hidden = true;
   $("desk").hidden = false;
+  const deepLink = !id && location.hash === "#edgechat" && state.edgechat !== undefined;
+  edgeInfo = null;
   const match = state.muses.find(m => m.id === id);
-  const first = state.muses.find(m => m.bot_id !== -1);
-  if (!match && (location.hash === "#edgechat" || (!first && !state.channels.length && state.edgechat))) {
-    edit(state.muses.find(m => m.bot_id === -1), "profile", true);
-  } else edit(match || first, selectedTab);
+  const first = deepLink ? edgeMuse() : state.muses[0];
+  edit(match || first, selectedTab);
+  if (deepLink && !edgeMuse() && !isEdge()) manageBots(true);
+  else checkEdge();
 }
 
 function canLeave() {
   return !dirty || confirm("当前有尚未保存的更改。放弃这些更改吗？");
 }
 function changed() { dirty = true; preview(); }
+action("checkEdge", checkEdge);
+async function refreshRuntime() {
+  const selected = current;
+  const result = await api("state");
+  if (current !== selected || $("assistants").hidden) return;
+  const latest = result.muses.find(m => m.id === selected?.id);
+  if (latest) {
+    selected.last_poll = latest.last_poll;
+    selected.pending = latest.pending;
+    selected.completed = latest.completed;
+    runtime(selected);
+  }
+  if (isEdge()) await checkEdge();
+  notice("运行状态已刷新");
+}
+action("edgeRefresh", refreshRuntime);
+action("refresh", refreshRuntime);
 action("myMuses", async () => {
-  if ($("myMuses").getAttribute("aria-current") === "true" || !canLeave()) return;
-  state = await api("state");
-  edit(state.muses.find(m => m.bot_id !== -1));
-});
-action("myEdge", async () => {
-  if (!canLeave()) return;
-  state = await api("state");
-  edit(state.muses.find(m => m.bot_id === -1), "profile", true);
-});
-action("edgeRefresh", async () => {
-  if (dirty) return notice("请先保存更改再刷新状态");
-  const next = await api("state");
-  if (dirty || $("edgeStatus").hidden) return;
-  state = next;
-  const m = state.muses.find(item => item.bot_id === -1);
-  edit(m, m ? document.querySelector('[data-tab][aria-pressed="true"]').dataset.tab : "profile", true);
+  if (!$("assistants").hidden || !canLeave()) return;
+  await load(current?.id);
 });
 groupPanel({
   api, action, notice, canLeave, revealSelection,
@@ -240,7 +291,19 @@ groupPanel({
   markDirty() { dirty = true; },
   access(m) { if (canLeave()) edit(m, "access"); },
 });
-$("editor").oninput = changed;
+$("editor").oninput = event => { if (event.target !== $("bot")) changed(); };
+function changeBot() {
+  if (isEdge() && edgeMuse()) {
+    if (canLeave()) edit(edgeMuse());
+    else $("bot").value = previousBot;
+    return;
+  }
+  if (isEdge() && !$("name").value) $("name").value = "Muse";
+  previousBot = $("bot").value;
+  changed();
+  syncPlatform();
+}
+$("bot").onchange = changeBot;
 $("enabled").onchange = changed;
 window.onbeforeunload = e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
 
@@ -359,11 +422,6 @@ action("toggleSignal", async () => {
   if ($("dialog").open && !$("guide").hidden) guideText();
 });
 action("new", () => { if (canLeave()) { edit(null); $("name").focus(); } });
-action("refresh", async () => {
-  const result = await api("state");
-  runtime(result.muses.find(m => m.id === current.id));
-  notice("运行状态已刷新");
-});
 action("template", () => {
   if (!$("prompt").value || confirm("用反馈客服模板替换当前提示词吗？")) {
     $("prompt").value = template;
@@ -371,41 +429,77 @@ action("template", () => {
   }
 });
 
-function manageBots() {
+function choosePlatform(edge) {
+  $("chooseTelegram").setAttribute("aria-pressed", String(!edge));
+  $("chooseEdge").setAttribute("aria-pressed", String(edge));
+  $("edgeConnection").hidden = !edge;
+  $("telegramConnection").hidden = edge;
+  text("modalError", "");
+  text("modalStatus", "");
+}
+
+function manageBots(edge = false) {
+  $("platforms").hidden = !(edge || state.edgechat || edgeMuse());
+  $("edgeSetup").hidden = state.edgechat !== false || !$("platforms").hidden;
+  choosePlatform(edge);
   $("botList").replaceChildren();
   for (const c of state.channels) {
     const row = node("div", "");
     row.className = "between";
     const label = node("b", "@" + c.username);
     label.append(node("small", !c.connected ? "绑定未完成" : c.legacy ? "已绑定 · 环境变量" : "已绑定 · 加密存储"));
-    const reconnect = node("button", "重新绑定");
+    const reconnect = node("button", "重设 Webhook");
     reconnect.onclick = async () => {
       if (!confirm("这将覆盖此机器人的 Webhook，继续吗？")) return;
       reconnect.disabled = true;
       try {
         await api("connect", { id: c.id });
         state = await api("state");
+        drawList();
         showBots($("bot").value);
+        preview();
         manageBots();
-        text("modalStatus", "已重新绑定");
+        text("modalStatus", "已重设 Webhook");
       } catch (e) { text("modalError", e.message); }
       finally { reconnect.disabled = false; }
     };
     row.append(label, reconnect);
     $("botList").append(row);
   }
-  modal("Telegram 机器人", "botPanel");
+  modal("连接机器人", "botPanel");
+  checkEdge();
 }
-action("connect", manageBots);
-action("bots", manageBots);
+action("connect", () => manageBots(isEdge()));
+action("bots", () => manageBots());
+action("chooseTelegram", () => choosePlatform(false));
+action("chooseEdge", () => choosePlatform(true));
+action("edgeSetup", () => {
+  $("platforms").hidden = false;
+  $("edgeSetup").hidden = true;
+  choosePlatform(true);
+});
+action("useEdge", () => {
+  const existing = edgeMuse();
+  const keepEditor = !$("assistants").hidden && current?.id === existing?.id;
+  if (!keepEditor && !canLeave()) return;
+  $("dialog").close();
+  if (!keepEditor) edit(existing, "profile", -1);
+  else if (existing || isEdge()) tab("profile");
+  else {
+    $("bot").value = "-1";
+    changeBot();
+  }
+  $("name").focus();
+});
 action("addBot", async () => {
   const result = await api("connect", { token: $("token").value });
   $("token").value = "";
   state = await api("state");
   $("dialog").close();
-  showBots($("bot").value === "-1" ? -1 : current?.bot_id || result.id);
+  drawList();
+  showBots(current || isEdge() ? $("bot").value : result.id);
   preview();
-  notice(current ? "机器人已连接，新建 Muse 时可选择它" : "已连接 @" + result.username);
+  notice("已连接 @" + result.username + (current && canRebind && !isEdge() ? "，可在机器人列表中切换并保存" : ""));
 }, "submit");
 
 action("loginForm", async () => {
@@ -420,7 +514,7 @@ action("logout", async () => {
   location.reload();
 });
 action("editor", async () => {
-  if ($("bot").value !== "-1" && $("groupMode").value !== "off" && $("scope").value === "some" && !chosenGroups().length) {
+  if (!isEdge() && $("groupMode").value !== "off" && $("scope").value === "some" && !chosenGroups().length) {
     tab("access");
     $("scope").focus();
     throw new Error("请至少选一个群聊，或关闭群聊访问");
@@ -431,7 +525,20 @@ action("editor", async () => {
     groups: chosenGroups(), priority: Number($("priority").value), prompt: $("prompt").value,
     attachments: $("attachments").value === "on",
   };
-  if (data.bot_id === -1) Object.assign(data, { dm: "off", groups_mode: "off" });
+  if (isEdge()) {
+    if (!current && edgeInfo?.status !== "connected") throw new Error("请刷新并确认 Edge Chat 已连接");
+    Object.assign(data, { dm: "off", groups_mode: "off", users: "", groups: [], priority: current?.priority ?? 50, attachments: false });
+  }
+  const switchingBot = Boolean(current && data.bot_id !== current.bot_id);
+  if (switchingBot) {
+    const nextBot = channel(data.bot_id);
+    const tips = [
+      `确定将「${current.name}」切换到 @${nextBot.username} 吗？`,
+      "切换后新消息将改由新机器人收发，接入密钥和 Muse 端钩子无需修改。",
+      "旧机器人尚未完成的待处理任务会被取消；若该 Muse 曾是群聊的智能群管，需在「群聊设置」探测新机器人权限后重新授权。",
+    ];
+    if (!confirm(tips.join("\n"))) return;
+  }
   if ((data.dm === "public" && current?.dm !== "public") ||
     (data.groups_mode === "public" && current?.groups_mode !== "public")) {
     if (!confirm("你选择了公开访问。相应范围内的陌生用户也能消耗 Muse 额度，请确认已限制该 Muse 的私人数据和工具访问。继续保存吗？")) return;
@@ -440,7 +547,7 @@ action("editor", async () => {
   dirty = false;
   await load(result.id, document.querySelector('[data-tab][aria-pressed="true"]').dataset.tab);
   if (result.key) guide(result.key);
-  if (!result.key) notice("规则已保存");
+  if (!result.key) notice(switchingBot ? "已切换 Telegram 机器人并保存" : "规则已保存");
 }, "submit");
 
 let confirmed;

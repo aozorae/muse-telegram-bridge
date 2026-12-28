@@ -23,11 +23,11 @@
 | 多助手讨论 | 每个群可选择点名回复、自由接话或 2 至 6 轮自动讨论。参与讨论的 Muse 可以看到同群、同话题下其他助手近 6 小时内的回复，最多 8 条。 |
 | 多机器人分流 | 在中文面板里管理多个 Telegram Bot。同一个 Bot 可按用户白名单将消息分给不同的 Muse，每个 Muse 独立配置密钥和提示词。 |
 
-![管理面板示例，私人助手与用户反馈共用一个机器人，设计讨论使用另一个机器人](docs/panel.png)
+![管理面板示例，左侧切换助手，右侧查看机器人和访问规则](docs/panel.png)
 
 ## 在 EdgeChat 使用 Muse
 
-[配置双向服务绑定](docs/edgechat.md) 后，打开侧栏 **EdgeChat** 创建专用助手、复制接入说明，查看群授权数量、最近轮询和待处理任务。在 EdgeChat 的「管理后台 → 集成 → Muse 群聊助手」按群名授权。成员发送 `@Muse 你好` 即可提问。无需 Telegram Token 或 Webhook，原有 Telegram 助手可继续使用。
+[配置双向服务绑定](docs/edgechat.md) 后，点击 **连接机器人 → Edge Chat**，在「我的 Muse」中创建或管理专用助手。也可以在新建 Muse 时直接选择 Edge Chat。助手详情会显示授权群数、最近轮询和待处理任务。在 EdgeChat 的「管理后台 → 集成 → Muse 群聊助手」按群名授权后，成员发送 `@Muse 你好` 即可提问。无需 Telegram Token 或 Webhook，原有 Telegram 助手可继续使用。
 
 ## 从部署到第一条回复
 
@@ -35,7 +35,7 @@
 
 1. **[打开 Cloudflare 部署向导](https://deploy.workers.cloudflare.com/?url=https://github.com/aozorae/muse-telegram-bridge)**。选择新的 Worker 和空 D1 数据库，保留绑定名 `DB` 和部署命令 `npm run deploy`。部署会自动创建数据表。
 2. **设置两个 Secret**。用密码管理器分别生成 `ADMIN_PASSWORD`（面板登录密码）和 `BRIDGE_KEY`（加密密钥，建议用 `openssl rand -hex 32` 生成）。请单独备份后者，换掉它会使已保存的凭据无法解密。
-3. **连接 Telegram**。打开部署完成后的 HTTPS 地址，登录后在「Telegram 机器人」中粘贴 Bot Token。面板会为你设置 Webhook。
+3. **连接 Telegram**。打开部署完成后的 HTTPS 地址，登录后点击「连接机器人」，在「Telegram 机器人」中粘贴 Bot Token。面板会为你设置 Webhook。
 4. **新建 Muse**。选择机器人，在「访问与附件」中填入自己的 Telegram 数字用户 ID，先保持私聊仅限白名单、群聊关闭。新建 Muse 默认开启无密钥检测。创建后复制「接入说明」给 Muse，单独将该助手的接入密钥录入安全凭据管理。
 5. **验证回复**。核对 Muse 返回的 5 秒快速钩子和 5 分钟后台补查状态，用白名单账号向机器人发一条私聊。若消息一直排队，检查「运行与密钥」中的最近轮询和 [常见问题](docs/deployment.md#常见问题)。
 

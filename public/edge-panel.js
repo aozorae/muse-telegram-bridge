@@ -1,7 +1,7 @@
 import { hookGuide } from "./hook-guide.js";
 
 const $ = id => document.getElementById(id);
-const guide = "https://echat.azora.top/guide/muse.html";
+export const edgeGuide = "https://echat.azora.top/guide/muse.html";
 const issues = {
   unbound: ["尚未配置", "在同一 Cloudflare 账户部署两个服务，配置双向服务绑定和相同的实例名。无需 Telegram 机器人。"],
   mismatch: ["配置不匹配", "请核对 EdgeChat 的 MUSE 绑定和两端的 EDGECHAT_INSTANCE。"],
@@ -13,12 +13,9 @@ function step(id, message, ok = false) {
   $(id).parentElement.classList.toggle("ok", ok);
 }
 
-// 独立请求对端状态，避免连接异常拖慢 Telegram 设置，也不读取群名和聊天内容。
-let revision = 0;
-export async function renderEdgeStatus(api, muse) {
-  const request = ++revision;
+export function renderEdgeStatus(info, muse) {
   const link = $("edgeLink");
-  link.href = guide;
+  link.href = edgeGuide;
   link.textContent = "查看接入指南 ↗";
   step("edgeBinding", "检查中…");
   step("edgeAccess", "待确认");
@@ -26,15 +23,14 @@ export async function renderEdgeStatus(api, muse) {
     "轮询 " + new Date(muse.last_poll * 1000).toLocaleString("zh-CN", {month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}) + " · 待处理 " + muse.pending,
     Boolean(muse?.enabled && muse.last_poll));
   $("edgeNext").textContent = "";
-  const info = await api("edgechat").catch(() => ({ status: "unavailable" }));
-  if (request !== revision) return;
+  if (!info) return;
   const issue = issues[info.status];
   if (issue) {
     step("edgeBinding", issue[0]);
     $("edgeNext").textContent = issue[1];
     return;
   }
-  step("edgeBinding", "已连接到 EdgeChat", true);
+  step("edgeBinding", "已连接", true);
   step("edgeAccess", info.enabled ? "已授权 " + info.count + " 个群" : "站点已暂停", info.enabled && info.count > 0);
   if (info.url && URL.canParse(info.url) && new URL(info.url).protocol === "https:") {
     link.href = new URL("/admin/muse", info.url).href;
@@ -45,6 +41,20 @@ export async function renderEdgeStatus(api, muse) {
     !info.enabled || !info.count ? "请在 EdgeChat 后台的「集成 → Muse 群聊助手」启用并选择群聊。" :
     !muse.last_poll ? "点击「接入说明」，将说明和密钥分别交给 Muse。管理密码仅用于登录本面板。" :
     "轮询表示助手尝试领取任务。请在授权群发送 @Muse 你好，确认群内收到回复。";
+}
+
+export function connectionChoice(info, muse) {
+  const ready = info?.status === "connected";
+  const issue = issues[info?.status];
+  $("edgeName").textContent = ready ? "Edge Chat 已连接" : issue?.[0] || "正在检查连接…";
+  $("edgeMessage").textContent = ready
+    ? (info.enabled ? "已授权 " + info.count + " 个群。" : "站点已暂停。") +
+      (muse ? "当前助手为「" + muse.name + "」。" : "可直接使用现有连接，无需填写 Telegram Token。")
+    : issue?.[1] || "";
+  $("setupEdge").href = edgeGuide;
+  $("setupEdge").hidden = !issue;
+  $("useEdge").hidden = !ready && !muse;
+  $("useEdge").textContent = muse ? "管理现有助手" : "使用 Edge Chat";
 }
 
 export function edgeInstructions(origin, id, signal) {
